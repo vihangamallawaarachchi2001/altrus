@@ -1,342 +1,359 @@
+# ALTRUS – Developer Documentation
 
-
-# 🎬 ALTRUS — End-to-End Demonstration
-
-**Fault-Tolerant, Intent-Driven, Blockchain-Backed Middleware**
-
----
-
-## 0️⃣ Pre-Demo Setup
-
-### Terminal 1 – Kernel / Metrics
-
-```bash
-# ensure clean state
-rm -rf ~/.altrus
-
-# start CLI (this implicitly starts kernel + metrics server)
-altrus modules list
-```
-
-### Terminal 2 – Metrics
-
-```bash
-# verify Prometheus metrics endpoint
-curl http://localhost:8000/metrics
-```
-
-Explain:
-
-> “This endpoint exposes real-time middleware metrics for observability.”
+> **ALTRUS (Adaptive Life-support & Therapeutic Robotic Unit System)**
+>
+> Developer-focused documentation for understanding, extending, and contributing to the ALTRUS middleware core.
 
 ---
 
-## 1️⃣ Module Registry & Lifecycle (CORE FEATURE)
+## 1. Purpose of This Document
 
-### 1.1 Register a module
+This document is written **for developers and evaluators**, not end-users.
 
-```bash
-altrus modules add \
-  --id nav1 \
-  --name NavigationModule \
-  --capabilities navigation.move
-```
+It explains:
 
-Explain:
+* Internal architecture and design decisions
+* How core subsystems interact
+* How to extend the system safely
+* What is intentionally incomplete (future scope)
 
-> “Modules are dynamically registered with declared capabilities.”
+This documentation is suitable for **GitHub Pages publication**.
 
 ---
 
-### 1.2 Activate module
+## 2. System Overview
 
-```bash
-altrus modules activate --id nav1
-altrus modules
-```
+ALTRUS is a **fault-tolerant middleware architecture** designed for **modular assistive robots**.
 
-Expected:
+It acts as the **authoritative control layer** between:
 
-```
-nav1 | ACTIVE | HEALTHY | navigation.move
-```
+* Intent sources (CLI, ML models, APIs)
+* Robot capability modules (navigation, telemedicine, safety)
 
-Explain:
+The system is:
 
-> “Activation timestamps and heartbeats are initialized.”
-
----
-
-### 1.3 Observe metrics
-
-```bash
-curl http://localhost:8000/metrics | grep altrus_modules
-```
-
-Expected:
-
-```
-altrus_modules_total 1
-altrus_modules_active 1
-altrus_modules_failed 0
-```
-
-Explain:
-
-> “Metrics reflect registry state in real time.”
+* Event-driven
+* State-authoritative
+* Fault-aware
+* Auditable
+* Observable
 
 ---
 
-## 2️⃣ Heartbeat & Health Evaluation (FAULT FOUNDATION)
-
-### 2.1 Send heartbeat
-
-```bash
-altrus modules heartbeat --id nav1
-```
-
-Explain:
-
-> “Modules can be monitored via heartbeat signals.”
-
----
-
-### 2.2 Simulate heartbeat loss (failure)
-
-```bash
-sleep 40
-altrus modules
-```
-
-Expected:
+## 3. High-Level Architecture
 
 ```
-nav1 | FAILED | CRITICAL
-```
-
-Explain:
-
-> “HealthMonitor + HealthEvaluator automatically detect failure.”
-
----
-
-### 2.3 Observe metrics change
-
-```bash
-curl http://localhost:8000/metrics | grep altrus_modules
-```
-
-Expected:
-
-```
-altrus_modules_active 0
-altrus_modules_failed 1
+Intent Sources
+ (CLI / ML / API)
+        │
+        ▼
+┌────────────────────┐
+│   Intent Engine    │◄──── Policy Engine
+└────────────────────┘
+        │
+        ▼
+┌────────────────────┐
+│  Module Registry   │◄──── Health Monitor
+└────────────────────┘
+        │
+        ▼
+┌────────────────────┐
+│   Fault Engine     │◄──── Detectors
+└────────────────────┘
+        │
+        ▼
+┌────────────────────┐
+│ Blockchain Ledger  │
+└────────────────────┘
+        │
+        ▼
+┌────────────────────┐
+│ Observability      │ (Prometheus)
+└────────────────────┘
 ```
 
 ---
 
-## 3️⃣ Blockchain Ledger (AUDIT BACKBONE)
+## 4. Core Subsystems (Deep Dive)
 
-### 3.1 View ledger
+### 4.1 Module Registry
 
-```bash
-altrus ledger
-```
+**Responsibility**: System ground truth for all robot modules.
 
-Expected events:
+#### Key Concepts
 
-```
-MODULE_HEALTH_CHANGE
-MODULE_STATE_CHANGE
-MODULE_HEARTBEAT
-```
+* `ModuleState`: ACTIVE, OFFLINE, FAILED
+* `ModuleHealth`: HEALTHY, DEGRADED, CRITICAL
+* Capability-based lookup
 
-Explain:
+#### Responsibilities
 
-> “All state transitions are immutably logged to a blockchain-style ledger.”
+* Register/unregister modules
+* Track activation state
+* Track heartbeat timestamps
+* Evaluate health via `HealthEvaluator`
+* Notify Intent Engine on failures
 
----
+#### Design Choice
 
-## 4️⃣ Intent Injection (INTENT-DRIVEN CONTROL)
-
-### 4.1 Inject intent
-
-```bash
-altrus intents inject --name NAVIGATE
-altrus intents
-```
-
-Expected:
-
-```
-NAVIGATE | VALIDATED | HIGH | navigation.move
-```
-
-Explain:
-
-> “Intents are validated and stored before execution.”
+The registry is **authoritative**. No other subsystem mutates module state directly.
 
 ---
 
-### 4.2 View pending intents
+### 4.2 Health Monitor
 
-```bash
-altrus intents pending
-```
+**Responsibility**: Continuous evaluation of module health.
 
-Explain:
+#### How It Works
 
-> “Pending intents wait until system conditions allow execution.”
+* Runs on a background thread
+* Periodically calls `ModuleRegistry.evaluate_health()`
+* Detects heartbeat timeouts
+* Transitions modules to FAILED state
 
----
+#### Why This Matters
 
-## 5️⃣ Intent Routing & Execution (POLICY-BASED)
-
-### 5.1 Reactivate module
-
-```bash
-altrus modules activate --id nav1
-```
-
-### 5.2 Reconcile intents
-
-```bash
-altrus intents reconcile
-altrus intents active
-```
-
-Expected:
-
-```
-NAVIGATE | HIGH | navigation.move | EXECUTING
-```
-
-Explain:
-
-> “Routing policy selects the best module based on capability and health.”
+* Enables proactive fault detection
+* Decouples health logic from business logic
 
 ---
 
-### 5.3 Observe metrics
+### 4.3 Fault Engine
 
-```bash
-curl http://localhost:8000/metrics | grep intent
-```
+**Responsibility**: Fault detection, classification, and recovery.
 
-Expected:
+#### Components
 
-```
-altrus_intent_executing 1
-```
+* Detectors (e.g., `HeartbeatDetector`)
+* Recovery strategies (e.g., `RestartModuleStrategy`)
 
----
+#### Current Behavior
 
-## 6️⃣ Fault → Intent Preemption (KEY RESEARCH FEATURE)
+* Detects module failure
+* Notifies Intent Engine
+* Attempts basic recovery (mock strategy)
 
-### 6.1 Simulate failure during execution
-
-```bash
-sleep 40
-altrus intents active
-```
-
-Expected:
-
-```
-None
-```
-
-Explain:
-
-> “Executing intent was preempted due to module failure.”
+> ⚠️ Recovery strategies are **simulated** in this phase.
 
 ---
 
-### 6.2 Verify intent state
+### 4.4 Intent Engine (Core Contribution)
 
-```bash
-altrus intents list
-```
+**Responsibility**: Authoritative intent lifecycle management.
 
-Expected:
+#### Intent Lifecycle
 
 ```
-NAVIGATE | PREEMPTED | HIGH | navigation.move
+CREATED → VALIDATED → EXECUTING
+                     ↓
+                 PREEMPTED / REJECTED
 ```
+
+#### Responsibilities
+
+* Intent validation
+* Priority-based selection
+* Capability-based routing
+* Preemption handling
+* Fault-aware execution
+
+#### Key Design Principles
+
+* Only **one intent may EXECUTE at a time**
+* Intent state transitions are authoritative
+* Execution depends on module health + capability
 
 ---
 
-### 6.3 Ledger proof
+### 4.5 Routing Policy Engine
 
-```bash
-altrus ledger
-```
+**Responsibility**: Decide *which module* should execute an intent.
 
-Expected:
+#### Current Policy
 
-```
-INTENT_PREEMPTED | MODULE_FAILURE
-```
+* YAML-driven configuration
+* Health-preferred routing
+* Deterministic module selection
 
-Explain:
+#### Why Policy Is Pluggable
 
-> “Intent preemption is causally linked and immutably recorded.”
+Allows future research on:
 
----
-
-## 7️⃣ Adapter Demonstration (EXTENSIBILITY)
-
-### 7.1 ML Adapter
-
-```bash
-python examples/ml_adapter_demo.py
-altrus intents
-```
-
-Explain:
-
-> “ML adapters can inject intents without CLI involvement.”
+* Learning-based routing
+* Load-aware routing
+* SLA-based routing
 
 ---
 
-### 7.2 Adapter Architecture Explanation (no execution needed)
+### 4.6 Blockchain Ledger
 
-Say:
+**Responsibility**: Immutable audit trail of system events.
 
-> “HTTP, gRPC, ROS adapters share a common Adapter base, enabling protocol-agnostic intent ingestion.”
+#### Logged Events
 
-(You do NOT need them running live — architecture is sufficient.)
+* Module registration
+* State changes
+* Health changes
+* Intent submission
+* Intent execution
+* Intent preemption
+
+#### Why Blockchain (Even Locally)
+
+* Tamper-evident logs
+* Research relevance
+* Compliance & audit use-cases
 
 ---
 
-## 8️⃣ Observability Dashboard (VISUAL IMPACT)
+### 4.7 Observability (Prometheus)
 
-### 8.1 Prometheus (already shown)
+**Responsibility**: Runtime system visibility.
 
-```bash
-curl http://localhost:8000/metrics
+#### Metrics Exposed
+
+* Total modules
+* Active modules
+* Failed modules
+* Total intents
+* Intent execution state
+
+#### Access
+
+```
+http://localhost:8000/metrics
 ```
 
-### 8.2 Grafana (optional but recommended)
+#### Design Decision
 
-* Open: `http://localhost:3000`
-* Show:
-
-  * Active modules
-  * Failed modules
-  * Executing intents
-
-Say:
-
-> “Grafana provides system-level observability, while the ledger provides forensic auditability.”
+* Metrics are **read-only**
+* No control logic depends on metrics
 
 ---
 
-## 9️⃣ Ledger Web View (NEXT PHASE READY)
+## 5. Adapters (Integration Layer)
 
-Say:
+Adapters allow **external systems** to interact with ALTRUS without coupling.
 
-> “Ledger is UI-agnostic and can be exposed via REST or Web UI, which is planned as future work.”
+### Implemented Adapters
 
-(Optional: show JSON dump if implemented.)
+* CLI Adapter (primary demo interface)
+* ML Adapter (simulated intent injection)
 
+### Planned Adapters
+
+* HTTP Adapter (REST)
+* gRPC Adapter
+* ROS Adapter
+
+> Adapters only **translate inputs**. They never own logic.
+
+---
+
+## 6. CLI Design Philosophy
+
+The CLI is designed as:
+
+* A developer tool
+* A testing harness
+* A demo interface
+
+All CLI commands:
+
+* Call core APIs
+* Never mutate state directly
+* Log events via ledger
+
+---
+
+## 7. Persistence Model
+
+Persistent state stored under:
+
+```
+~/.altrus/
+```
+
+Includes:
+
+* Registered modules
+* Intent history
+* Ledger chain
+
+This allows:
+
+* CLI restarts without losing state
+* Crash-safe recovery
+
+---
+
+## 8. Known Limitations (Intentional)
+
+The following are **deliberately excluded** from this phase:
+
+* Real robot execution
+* Networked modules
+* Real fault recovery
+* Distributed consensus
+* Web UI / dashboards
+
+This avoids **scope creep** and preserves research focus.
+
+---
+
+## 9. Future Extensions (Presentation 2 Scope)
+
+### 9.1 Real-Time Event Bus
+
+* Replace in-process bus
+* Enable distributed messaging
+
+### 9.2 Plugin System
+
+* Dynamic module loading
+* Hot-swappable capabilities
+
+### 9.3 Smart Recovery Engine
+
+* ML-based fault classification
+* Adaptive recovery strategies
+
+### 9.4 Ledger Web Dashboard
+
+* Web UI for blockchain events
+* Timeline visualization
+
+### 9.5 Grafana Integration
+
+* Prometheus → Grafana dashboards
+* Long-term system analytics
+
+---
+
+## 10. Contribution Guidelines
+
+For contributors:
+
+1. Never mutate state outside core engines
+2. Log all significant events
+3. Preserve deterministic behavior
+4. Avoid coupling adapters to core logic
+
+---
+
+## 11. Final Notes
+
+ALTRUS is designed as a **research-grade middleware**, not a product.
+
+Its value lies in:
+
+* Architectural clarity
+* Fault-aware design
+* Extensibility
+* Clear separation of concerns
+
+This foundation is intentionally strong to support future innovation.
+
+---
+
+© ALTRUS Project – Developer Documentation
