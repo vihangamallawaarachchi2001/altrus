@@ -24,7 +24,7 @@ The framework follows a **microkernel-inspired architecture**, where core engine
 
 #### 1. Intent Engine
 
-* Normalizes high-level intents
+* NORMALizes high-level intents
 * Resolves conflicts using rule-based arbitration
 * Supports priority-based decision making
 * ML-agnostic by design
